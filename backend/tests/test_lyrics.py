@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
 
 from app.core.config import get_settings
@@ -139,8 +140,10 @@ def test_lyrics_failure_does_not_fail_the_job(auth_client, song, settings, monke
 
 
 class FakeWhisper:
-    def transcribe(self, path, **kwargs):
-        assert os.path.exists(path) and kwargs["vad_filter"] is True
+    def transcribe(self, audio, **kwargs):
+        # Real 16 kHz mono float32 samples decoded by FFmpeg, not a file path.
+        assert isinstance(audio, np.ndarray) and audio.dtype == np.float32 and audio.size > 16000
+        assert kwargs["vad_filter"] is True
         segs = [
             SimpleNamespace(start=1.0, end=3.0, text=" Hello  world "),
             SimpleNamespace(start=3.5, end=4.0, text="  "),

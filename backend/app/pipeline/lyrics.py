@@ -19,6 +19,7 @@ from functools import lru_cache
 from typing import Any
 
 import httpx
+import numpy as np
 
 from app.core.config import get_settings
 
@@ -81,13 +82,32 @@ def _local(wav_path: str) -> LyricsResult:
         model = _local_model(s.whisper_model, s.whisper_compute_type, s.whisper_model_dir)
     except Exception as exc:  # download or load failure
         raise LyricsError(f"Could not load the Whisper '{s.whisper_model}' model: {exc}") from exc
-    segments, info = model.transcribe(wav_path, beam_size=5, vad_filter=True)
+    # Decode with our FFmpeg rather than faster-whisper's PyAV path, whose av.open() call
+    # breaks on newer PyAV releases. Whisper expects 16 kHz mono float32.
+    segments, info = model.transcribe(_load_16k(wav_path), beam_size=5, vad_filter=True)
     out = [
         LyricSegment(float(seg.start), float(seg.end), _clean(seg.text))
         for seg in segments
         if _clean(seg.text)
     ]
     return LyricsResult("local", f"faster-whisper {s.whisper_model}", info.language, out)
+
+
+_PCM_16K_ARGS = ("-f", "f32le", "-ac", "1", "-ar", "16000", "-")
+
+
+def _load_16k(wav_path: str) -> Any:
+    s = get_settings()
+    result = subprocess.run(  # noqa: S603
+        [s.ffmpeg_path, "-v", "error", "-i", wav_path, *_PCM_16K_ARGS],
+        capture_output=True,
+        timeout=600,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.decode(errors="replace")[-300:]
+        raise LyricsError(f"Could not prepare audio for Whisper: {detail}")
+    return np.frombuffer(result.stdout, dtype=np.float32).copy()
 
 
 def _compress(wav_path: str, work_dir: str) -> str:
