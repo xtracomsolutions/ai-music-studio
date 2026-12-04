@@ -17,6 +17,17 @@ dependencies = [
   "boto3>=1.44.18",
   "httpx>=0.29.0",
   "python-multipart>=0.0.34",
+  # Phase 3: audio analysis and transcription
+  "numpy>=2.0",
+  "scipy>=1.14",
+  "librosa>=0.11",
+  "soundfile>=0.13",
+  "basic-pitch>=0.4.0",
+  "onnxruntime>=1.20",
+  "pretty-midi>=0.2.10",
+  "music21>=9.5",
+  # Lyrics: local Whisper (CTranslate2). The hosted option uses httpx.
+  "faster-whisper>=1.1",
 ]
 
 [dependency-groups]
@@ -30,6 +41,15 @@ dev = [
 
 [tool.uv]
 package = false
+# Basic Pitch pins TensorFlow < 2.15.1, which has no Python 3.13 wheels. We run its bundled
+# ONNX model with onnxruntime instead (same weights, CPU only), so TensorFlow is never installed.
+override-dependencies = [
+  "tensorflow; python_version < '3'",
+  "tensorflow-macos; python_version < '3'",
+  "coremltools; python_version < '3'",
+  # resampy < 0.4.3 imports pkg_resources (removed from modern setuptools); 0.4.3 is API-identical.
+  "resampy>=0.4.3",
+]
 
 [tool.ruff]
 line-length = 100
@@ -54,8 +74,24 @@ plugins = ["pydantic.mypy"]
 exclude = ["alembic/"]
 
 [[tool.mypy.overrides]]
-module = ["boto3", "botocore.*", "moto"]
+module = [
+  "boto3",
+  "botocore.*",
+  "moto",
+  "librosa.*",
+  "soundfile",
+  "basic_pitch.*",
+  "pretty_midi.*",
+  "music21.*",
+  "scipy.*",
+  "faster_whisper.*",
+]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# music21 is only partly annotated.
+module = ["app.pipeline.notation"]
+disallow_untyped_calls = false
 
 [[tool.mypy.overrides]]
 module = ["tests.*"]

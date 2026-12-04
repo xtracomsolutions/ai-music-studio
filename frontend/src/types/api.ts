@@ -221,3 +221,151 @@ export interface ImportLimits {
   accepted_extensions: string[];
   youtube_metadata_source: "data_api" | "oembed";
 }
+
+// ---- Transcription (Phase 3) -----------------------------------------------------------
+
+export type StageStatus = "pending" | "running" | "done" | "failed";
+export type LogLevel = "debug" | "info" | "warning" | "error";
+export type TrackRole = "melody" | "bass" | "harmony" | "drums" | "vocals" | "other";
+
+export interface TranscriptionStage {
+  key: string;
+  label: string;
+  status: StageStatus;
+  started_at?: string | null;
+  finished_at?: string | null;
+  seconds?: number | null;
+}
+
+export interface ConfidenceBreakdown {
+  notes: number;
+  chords: number;
+  key: number;
+  tempo: number;
+  metre: number;
+  overall: number;
+}
+
+export interface TranscriptionResult {
+  artifacts?: { midi?: string; musicxml?: string };
+  confidence?: ConfidenceBreakdown;
+  counts?: { notes: number; chords: number; measures: number; beats: number };
+  key?: string;
+  tempo_bpm?: number;
+  time_signature?: string;
+  replaced_by?: string;
+  lyrics?: { provider?: string; model?: string; language?: string | null; lines?: number; error?: string } | null;
+}
+
+export interface Transcription {
+  id: string;
+  project_id: string;
+  source_media_id: string | null;
+  status: JobStatus;
+  current_stage: string | null;
+  progress: number;
+  attempt: number;
+  max_attempts: number;
+  cancel_requested: boolean;
+  error_message: string | null;
+  stages: TranscriptionStage[] | null;
+  result: TranscriptionResult | null;
+  confidence: number | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ProcessingLog {
+  id: string;
+  stage: string;
+  level: LogLevel;
+  message: string;
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export type LyricsProvider = "local" | "openai" | "none";
+
+export interface TranscriptionConfig {
+  lyrics_provider: LyricsProvider;
+  lyrics_available: boolean;
+  lyrics_unavailable_reason: string | null;
+  whisper_model: string | null;
+}
+
+export interface Lyric {
+  id: string;
+  text: string;
+  start_beat: number | null;
+  language: string | null;
+  source: string;
+  section_id: string | null;
+}
+
+export interface TranscriptionOptions {
+  sourceId?: string | null;
+  lyrics?: boolean;
+  lyricsPermitted?: boolean;
+}
+
+export interface TranscriptionDetail extends Transcription {
+  logs: ProcessingLog[];
+}
+
+export interface AudioAnalysis {
+  id: string;
+  job_id: string | null;
+  duration_seconds: number | null;
+  tempo_bpm: number | null;
+  tempo_confidence: number | null;
+  musical_key: string | null;
+  key_confidence: number | null;
+  time_signature: string | null;
+  time_signature_confidence: number | null;
+  loudness_lufs: number | null;
+  overall_confidence: number | null;
+  beat_times: number[] | null;
+  features: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface MusicalNote {
+  id: string;
+  pitch: number;
+  start_beat: number;
+  duration_beats: number;
+  velocity: number;
+  confidence: number | null;
+  spelling: string | null;
+}
+
+export interface MusicalTrack {
+  id: string;
+  name: string;
+  role: TrackRole;
+  position: number;
+  midi_channel: number;
+  clef: string | null;
+  volume: number;
+  pan: number;
+  is_muted: boolean;
+  is_solo: boolean;
+  instrument_id: string | null;
+  job_id: string | null;
+  confidence: number | null;
+  notes: MusicalNote[];
+}
+
+export interface Chord {
+  id: string;
+  start_beat: number;
+  duration_beats: number;
+  symbol: string;
+  root: string;
+  quality: string;
+  bass: string | null;
+  confidence: number | null;
+  is_user_edited: boolean;
+  section_id: string | null;
+}

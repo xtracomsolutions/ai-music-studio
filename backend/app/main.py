@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import default_rate_limit
-from app.api.routes import auth, health, imports, library, projects, users
+from app.api.routes import auth, health, imports, library, projects, transcriptions, users
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 
@@ -91,7 +91,7 @@ def create_app() -> FastAPI:
         return response
 
     api = APIRouter(prefix="/api", dependencies=[Depends(default_rate_limit)])
-    for module in (health, auth, users, projects, library, imports):
+    for module in (health, auth, users, projects, library, imports, transcriptions):
         api.include_router(module.router)
     app.include_router(api)
     return app

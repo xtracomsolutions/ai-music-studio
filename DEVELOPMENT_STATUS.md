@@ -5,9 +5,9 @@ _Last updated: 2026-12-04_
 | Phase | Status |
 |---|---|
 | 1. Foundation | ✅ Complete and tested |
-| 2. Import Studio | ✅ Complete and tested (PR) |
-| 3. AI Transcription Engine | ⏭ Next |
-| 4. Music Studio | Not started |
+| 2. Import Studio | ✅ Complete and tested |
+| 3. AI Transcription Engine | ✅ Complete and tested (PR) |
+| 4. Music Studio | ⏭ Next |
 | 5. Chords & Transposition | Not started |
 | 6. Export | Not started |
 | 7. PWA & Mobile | Not started |
@@ -85,5 +85,46 @@ _Last updated: 2026-12-04_
 - Uploads are processed in the request (fast for files up to the 100 MB / 20 minute limits). Heavier processing moves to the Phase 3 worker queue.
 - Recording on iOS Safari produces MP4/AAC; this is supported by the backend but has not been tested on a physical iPhone yet (planned with Phase 7 device testing).
 
-## Next: Phase 3, AI Transcription Engine
-Redis queue and workers, FFmpeg decode/normalise, tempo and key detection, optional source separation (Demucs), Basic Pitch note transcription to MIDI, chord detection, confidence scores, live progress, retry and job logs. Decision needed: run lyric transcription (Whisper) locally or via a hosted API.
+## Phase 3: AI Transcription Engine
+
+### Implemented
+- **Job queue and workers:** jobs live in `transcription_jobs` and are claimed by workers (`python -m app.worker`, a `worker` service in Docker Compose) with `SELECT ... FOR UPDATE SKIP LOCKED`. No extra broker. One active job per project (partial unique index). Heartbeats every 15 s; jobs from crashed workers are re-queued, then failed after `max_attempts`. Graceful stop on SIGTERM.
+- **Pipeline (15 stages from the brief, each a separate module in `backend/app/pipeline/`):** validate (ffprobe) → decode and EBU R128 loudness-normalise to 22.05 kHz mono (FFmpeg) → harmonic/percussive source separation and spectral features (librosa HPSS, chunked for long files) → tempo, beats, 3/4 vs 4/4 and downbeats (librosa beat tracker + accent analysis) → polyphonic notes (Basic Pitch, ONNX) with overtone "ghost" removal → key (Krumhansl-Kessler on chroma + note histogram) → melody / bass / harmony split → chords (12 roots × 11 qualities: maj, min, 7, maj7, m7, sus2, sus4, dim, aug, m7b5, dim7; beat-synchronous chroma, bass-root weighting, Viterbi smoothing, slash chords from the bass line) → quantisation to the beat grid (follows tempo drift, 1/16 resolution) → MIDI (pretty_midi; reopened to verify) → MusicXML (music21: Melody, Harmony, Bass staves, key/time signature, tempo, chord symbols) → confidence → save.
+- **Confidence:** per note, per chord, per track, and for key, tempo and metre, plus a weighted overall score. Shown everywhere results appear; low-confidence chords are outlined. Solo (monophonic) recordings get halved chord confidence and a log warning.
+- **Retry without duplicates:** `POST /retry` re-queues the same job (attempt + 1). Unexpected errors retry automatically; errors about the audio fail at once with a readable message. Re-transcribing replaces only AI-generated tracks, chords and score (rows tagged with `job_id`), and deletes the previous run's files.
+- **Cancel:** immediate for queued jobs; running jobs stop between stages and leave no partial data or files.
+- **Live progress:** Server-Sent Events (`/api/transcriptions/{id}/progress`) with progress, stage and log events; the UI falls back to polling if the stream drops. Verified through the Next.js proxy.
+- **Processing logs:** every stage writes a log line with its measurements and timing; errors include a short traceback in `details`.
+- **API:** create, get (with logs), retry, cancel, history, SSE progress, MIDI/MusicXML download, and read-only analysis, tracks (with notes) and chords. See `docs/API.md`.
+- **Lyrics (Whisper), optional and switchable:** one setting, `LYRICS_PROVIDER`, picks `local` (default: faster-whisper on the worker's CPU, no key, model downloaded once into a volume), `openai` (OpenAI's hosted Whisper API, audio compressed to 16 kHz mono MP3 first; needs `OPENAI_API_KEY`, which stays on the server) or `none`. The user opts in per job and must confirm they may store the lyrics (master prompt rule); the API refuses otherwise. Lines are saved to `lyrics` with their start beat and `source=whisper`; a new run replaces only Whisper lyrics, never lyrics the user typed. A lyrics failure is logged as a warning and never fails the music transcription.
+- **UI:** an "AI transcription" card on the project overview: pick a source and start; live progress bar, stage checklist with timings, log and Cancel; on failure the error, log and Retry; on success key/tempo/time with confidence, confidence breakdown, chord progression, tracks with note counts, MIDI and MusicXML downloads and "Transcribe again" (with a confirm). When a lyric provider is configured: an "Also transcribe lyrics" option with a permission checkbox, and a lyrics panel (lines with beat positions) in the results. Dashboard processing queue refreshes while jobs run and shows readable stage names. Mobile layout checked.
+
+### Database changes
+- `0004_transcription_engine`: `transcription_jobs` gains `requested_by_id`, `max_attempts`, `cancel_requested`, `heartbeat_at`, `worker_id`, `stages` (JSONB), `result` (JSONB), `confidence`, and the one-active-job-per-project partial unique index. `musical_tracks`, `chord_progressions` and `sheet_music` gain `job_id` (FK, indexed) so generated content can be replaced safely; `musical_tracks.confidence`; `audio_analysis.time_signature_confidence`. Downgrade tested by the suite (down to base and up again).
+
+### Tests performed and results
+| Check | Result |
+|---|---|
+| Backend `ruff` + `ruff format --check` + `mypy --strict` | ✅ pass |
+| Backend `pytest` (real PostgreSQL, real FFmpeg, real Basic Pitch) | ✅ 118 passed, 1 skipped locally (84 earlier + 34 new) |
+| Lyrics: config endpoint, permission and provider checks, hosted provider end to end against a mocked OpenAI endpoint (request format, segment timing → beats), local provider, replacing Whisper lyrics while keeping typed ones, a lyrics failure leaving the job successful | ✅ pass |
+| Lyrics with a real Whisper model (`tiny`) on synthesised speech (espeak-ng) | Runs in CI (`RUN_WHISPER_MODEL_TEST=1`); the sandbox cannot download model weights. See the PR checks |
+| Pipeline on synthesised songs with known content (`tests/synth.py`): 112 BPM 4/4 pop in C (C G Am F C G F C) and 96 BPM 3/4 waltz in F | ✅ tempo within 2 BPM, metre, key, 8/8 and ≥10/12 chords correct, ≥70% melody and ≥80% bass notes exact |
+| MIDI reopened with pretty_midi (note count, tempo, durations); MusicXML re-parsed with music21 (key, time signature, chord symbols, measures) | ✅ pass |
+| Jobs: full run, SSE stream during a live run, one-active-job rule, YouTube/no-audio validation, other users get 404, cancel queued + retry reusing the job, cancel while running (no partial data), undecodable audio fails with a message then succeeds on retry, unexpected error auto-retried, stale worker recovery, re-transcription replaces content and old files | ✅ pass |
+| Frontend ESLint + `tsc` + Vitest | ✅ 56 passed (9 new: progress reducer, start, lyrics opt-in and permission, live SSE updates, results with lyrics, retry) |
+| Frontend production build | ✅ pass |
+| Playwright end-to-end (`e2e/transcribe.mjs`) against API + worker + Next.js with a real 61 s recording: upload → Transcribe → live progress over SSE through the proxy (0→2→8→30→75%) → results (129 BPM, E/Am/E7 progression) → MIDI and MusicXML download and validate → log → dashboard queue empties → mobile layout without overflow, no page errors | ✅ 9 checks passed |
+| Real recordings (librosa sample set + a Basic Pitch test vocal): Tchaikovsky "Sugar Plum Fairy" → E minor (correct), Brahms Hungarian Dance 5 → G minor (the orchestral version's key), ragtime, jazz vamp, solo trumpet, solo voice | ✅ all complete; results plausible, chord confidence honestly low on dense mixes |
+| 20-minute stress file (the maximum upload length) | ✅ finished in 3 min 14 s on CPU, peak memory 1.55 GB; 9,809 notes, 544-measure MusicXML |
+
+### Outstanding issues / notes
+- **Lyrics:** Whisper hears words, not sections; lines are not yet assigned to verse/chorus (Phase 4 editor). Accuracy drops on dense mixes because there is no vocal isolation (see Demucs below). The local `small` model needs about 1 GB RAM and adds roughly real-time-to-2× processing on CPU; set `WHISPER_MODEL=base` or `tiny` for speed, or switch to `openai`.
+- **Demucs source separation** is not included: it needs PyTorch (~1 GB image growth, slow on CPU). HPSS is used instead. It can be added as an optional worker image later.
+- Chord recognition is template-based. It is reliable on clear harmony and weaker on dense mixes, jazz voicings and solo lines; confidence reflects this, and the Phase 5 chord editor is the correction path. Triplets and swing are quantised to sixteenths.
+- Only 3/4 and 4/4 are detected; 6/8 and other metres are left to manual correction (Phase 4/5).
+- The Docker image now includes the audio/ML libraries. The sandbox can't reach Debian mirrors, so the image build is checked by the CI `docker` job, which also loads the Basic Pitch model inside the image.
+- Basic Pitch 0.4 pins TensorFlow, which has no Python 3.13 wheels; `pyproject.toml` overrides that dependency and runs the bundled ONNX model instead (same model weights).
+
+## Next: Phase 4, Music Studio
+Sheet music rendering (OpenSheetMusicDisplay from the generated MusicXML), interactive piano roll on the shared note representation, Tone.js playback, track management and note editing.
