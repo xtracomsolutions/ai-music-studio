@@ -32,9 +32,14 @@ class SourceMedia(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     project_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"), index=True
     )
+    uploaded_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
     kind: Mapped[SourceKind] = mapped_column(db_enum(SourceKind, "source_kind"))
     original_filename: Mapped[str | None] = mapped_column(String(255))
     mime_type: Mapped[str | None] = mapped_column(String(100))
+    container_format: Mapped[str | None] = mapped_column(String(32))  # as detected by ffprobe
+    codec: Mapped[str | None] = mapped_column(String(32))
     size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     duration_seconds: Mapped[float | None] = mapped_column(Float)
     sample_rate: Mapped[int | None] = mapped_column(Integer)
@@ -43,9 +48,11 @@ class SourceMedia(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
     checksum_sha256: Mapped[str | None] = mapped_column(String(64))
     youtube_video_id: Mapped[str | None] = mapped_column(String(32))
     external_metadata: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Normalised peak amplitudes (0..1) for drawing the waveform without the audio itself.
+    waveform_peaks: Mapped[list[float] | None] = mapped_column(JSONB)
     # The user confirmed they are authorised to use this audio.
     rights_confirmed: Mapped[bool] = mapped_column(default=False, server_default="false")
-    retain_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retain_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 
     project: Mapped["Project"] = relationship(back_populates="source_media")
 

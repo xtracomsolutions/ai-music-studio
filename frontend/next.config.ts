@@ -9,6 +9,14 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   output: "standalone",
   poweredByHeader: false,
+  experimental: {
+    // /api/* rewrites buffer the request body up to this limit (default 10 MB). Uploads above
+    // it were truncated and the backend hung waiting for the rest, so keep it above the
+    // backend's MAX_UPLOAD_BYTES (100 MB by default). The backend still enforces the real limit.
+    proxyClientMaxBodySize: "110mb",
+    // Large uploads are probed and stored before the backend answers; allow 2 minutes.
+    proxyTimeout: 120_000,
+  },
   turbopack: {
     rules: {
       "*.css": {

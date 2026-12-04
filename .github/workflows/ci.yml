@@ -24,6 +24,8 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://ams:ams@localhost:5432/ams_test
     steps:
       - uses: actions/checkout@v4
+      # ffprobe/ffmpeg validate uploads and build waveform peaks; the tests use real audio.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
@@ -50,3 +52,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  docker:
+    # Builds both production images (backend includes ffmpeg) without pushing them.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ai-music-studio-backend backend
+      - run: docker run --rm --entrypoint ffprobe ai-music-studio-backend -version
+      - run: docker build -t ai-music-studio-frontend frontend

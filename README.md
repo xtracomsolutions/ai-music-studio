@@ -5,13 +5,18 @@
 AI Music Studio is a mobile-first web platform that turns audio you are authorised to use into
 editable, playable music: sheet music, lead sheets, chord charts, a piano roll, MIDI and MusicXML.
 
-> **Status: Phase 1 (Foundation) complete.** Accounts, the dark studio interface, the dashboard
-> and the project library work end to end on real data. Audio import, AI transcription, notation,
-> playback and export arrive in Phases 2 to 6. See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
+> **Status: Phases 1–2 complete.** Accounts, the dark studio interface, the dashboard, the project
+> library and the Import Studio (audio upload, microphone recording, YouTube links) work end to end
+> on real data. AI transcription, notation, playback and export arrive in Phases 3 to 6.
+> See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 | Dashboard | Library | Mobile |
 |---|---|---|
 | ![Dashboard](docs/screenshots/05-dashboard.png) | ![Library](docs/screenshots/04-library.png) | ![Mobile](docs/screenshots/06-mobile-dashboard.png) |
+
+| Import: upload | Project sources | Mobile import |
+|---|---|---|
+| ![Upload](docs/screenshots/p2-01-upload-ready.png) | ![Sources](docs/screenshots/p2-02-project-sources.png) | ![Mobile import](docs/screenshots/p2-05-mobile-import.png) |
 
 ## Tech stack
 
@@ -29,18 +34,19 @@ Requirements: Docker with Compose v2.
 
 ```bash
 cp .env.example .env
-# Edit .env: set POSTGRES_PASSWORD and JWT_SECRET (e.g. `openssl rand -hex 32`)
+# Edit .env: set POSTGRES_PASSWORD, JWT_SECRET (e.g. `openssl rand -hex 32`) and S3_SECRET_ACCESS_KEY
 docker compose up --build
 ```
 
 - App: http://localhost:3000 (create an account on the sign-up page)
 - API docs: http://localhost:8000/api/docs
+- MinIO console (stored audio): http://localhost:9001 (user `S3_ACCESS_KEY_ID`, password `S3_SECRET_ACCESS_KEY`)
 
 Migrations run automatically when the backend container starts.
 
 ## Local development (without Docker)
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 22+, PostgreSQL 16.
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/), Node.js 22+, PostgreSQL 16, FFmpeg (`ffmpeg` and `ffprobe` on `PATH`).
 
 ```bash
 # 1. Database
@@ -52,6 +58,7 @@ cd backend
 uv sync
 export DATABASE_URL=postgresql+psycopg://ams:<password>@localhost:5432/ams
 export JWT_SECRET=$(openssl rand -hex 32)
+export STORAGE_BACKEND=local LOCAL_STORAGE_PATH=./storage   # or point S3_* at MinIO/S3
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
 
@@ -78,6 +85,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 
 # End-to-end (with backend and frontend running; needs Playwright + Chromium)
 BASE_URL=http://localhost:3000 npm run test:e2e
+BASE_URL=http://localhost:3000 AUDIO_FILE=/path/to/short.wav node e2e/import.mjs
 ```
 
 CI runs all of the above (except end-to-end) on every push: `.github/workflows/ci.yml`.
@@ -95,11 +103,17 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `CORS_ORIGINS` | JSON list; only needed if the frontend calls the API cross-origin |
 | `RATE_LIMIT_AUTH_PER_MINUTE`, `RATE_LIMIT_DEFAULT_PER_MINUTE` | Per-IP limits |
 | `BACKEND_URL` | Where Next.js proxies `/api/*` (used at frontend build time) |
+| `STORAGE_BACKEND` | `s3` (MinIO, AWS S3, Cloudflare R2…) or `local` (a folder; development and tests) |
+| `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_CREATE_BUCKET` | Object storage. Credentials stay on the backend; the browser only gets short-lived signed URLs |
+| `LOCAL_STORAGE_PATH` | Folder for `STORAGE_BACKEND=local` |
+| `MAX_UPLOAD_BYTES`, `MAX_AUDIO_DURATION_SECONDS` | Upload limits (default 100 MB, 20 minutes) |
+| `SIGNED_URL_TTL_SECONDS` | Lifetime of playback links (default 900) |
+| `CLEANUP_INTERVAL_MINUTES` | How often expired audio is purged (default 60; `0` disables the in-process loop) |
+| `YOUTUBE_API_KEY` | Optional YouTube Data API v3 key. Without it, oEmbed gives title, channel and thumbnail but no duration |
 
-No third-party API keys are needed for Phase 1. Keys needed later (YouTube Data API, object
-storage) are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-external-services-that-need-api-keys).
+No third-party API key is required for Phases 1–2. Keys for later phases are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-external-services-that-need-api-keys).
 
-## Deployment (Phase 1)
+## Deployment (Phases 1–2)
 
 1. Provision PostgreSQL 16 and set `DATABASE_URL`.
 2. Set `ENVIRONMENT=production`, a strong `JWT_SECRET`, `COOKIE_SECURE=true`.
@@ -107,7 +121,9 @@ storage) are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-external-se
    built using `--build-arg BACKEND_URL=<internal backend URL>`.
 4. Put both behind an HTTPS reverse proxy (Caddy, Nginx, or a platform load balancer) that
    serves only the frontend publicly. The frontend proxies `/api`.
-5. Back up the Postgres volume daily (`pg_dump`). A fuller deployment guide comes in Phase 8.
+5. Provide an S3-compatible bucket (private; no public access) and set the `S3_*` variables.
+   The backend image already includes FFmpeg.
+6. Back up the Postgres volume daily (`pg_dump`). A fuller deployment guide comes in Phase 8.
 
 ## Project layout
 

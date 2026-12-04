@@ -1,10 +1,13 @@
+import asyncio
+import contextlib
 import logging
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.deps import default_rate_limit
-from app.api.routes import auth, health, library, projects, users
+from app.api.routes import auth, health, imports, library, projects, users
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 
@@ -19,6 +22,40 @@ Errors always have the shape `{"error": {"code": str, "message": str, "details":
 """
 
 
+log = logging.getLogger(__name__)
+
+
+async def _cleanup_loop(interval_minutes: int) -> None:
+    from app.db.session import SessionLocal
+    from app.tasks.cleanup import run_cleanup
+
+    while True:
+        await asyncio.sleep(interval_minutes * 60)
+        try:
+
+            def job() -> None:
+                with SessionLocal() as db:
+                    log.info("Cleanup: %s", run_cleanup(db))
+
+            await asyncio.to_thread(job)
+        except Exception:
+            log.exception("Cleanup run failed")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    from app.services.storage import get_storage
+
+    settings = get_settings()
+    get_storage()  # fail fast on bad storage configuration
+    task = None
+    if settings.cleanup_interval_minutes > 0 and settings.environment != "test":
+        task = asyncio.create_task(_cleanup_loop(settings.cleanup_interval_minutes))
+    yield
+    if task:
+        task.cancel()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO)
@@ -30,6 +67,7 @@ def create_app() -> FastAPI:
         docs_url="/api/docs",
         redoc_url="/api/redoc",
         openapi_url="/api/openapi.json",
+        lifespan=lifespan,
     )
     register_error_handlers(app)
     app.add_middleware(
@@ -53,7 +91,7 @@ def create_app() -> FastAPI:
         return response
 
     api = APIRouter(prefix="/api", dependencies=[Depends(default_rate_limit)])
-    for module in (health, auth, users, projects, library):
+    for module in (health, auth, users, projects, library, imports):
         api.include_router(module.router)
     app.include_router(api)
     return app

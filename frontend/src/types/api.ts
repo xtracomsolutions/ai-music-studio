@@ -176,3 +176,48 @@ export interface ProjectFilters {
 export interface ApiErrorBody {
   error: { code: string; message: string; details: unknown };
 }
+
+export type SourceKind = "upload" | "youtube" | "recording";
+
+export interface YouTubeMetadata {
+  video_id: string;
+  url: string;
+  title: string;
+  channel: string | null;
+  thumbnail_url: string | null;
+  duration_seconds: number | null;
+  embeddable: boolean;
+  source: "data_api" | "oembed";
+}
+
+export interface Source {
+  id: string;
+  project_id: string;
+  kind: SourceKind;
+  original_filename: string | null;
+  mime_type: string | null;
+  container_format: string | null;
+  codec: string | null;
+  size_bytes: number;
+  duration_seconds: number | null;
+  sample_rate: number | null;
+  channels: number | null;
+  youtube_video_id: string | null;
+  external_metadata: (Partial<YouTubeMetadata> & Record<string, unknown>) | null;
+  waveform_peaks: number[] | null;
+  rights_confirmed: boolean;
+  retain_until: string | null;
+  created_at: string;
+}
+
+export interface ImportResult {
+  project: ProjectDetail;
+  source: Source;
+}
+
+export interface ImportLimits {
+  max_upload_bytes: number;
+  max_audio_duration_seconds: number;
+  accepted_extensions: string[];
+  youtube_metadata_source: "data_api" | "oembed";
+}

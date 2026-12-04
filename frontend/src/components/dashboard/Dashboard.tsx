@@ -1,12 +1,12 @@
 "use client";
 
-import { Activity, FileMusic, Folder, HardDrive, History, Link2, Music2, Star, Upload } from "lucide-react";
+import { Activity, FileMusic, Folder, HardDrive, History, Link2, Mic, Music2, Star, Upload } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { NewProjectButton } from "@/components/library/NewProjectButton";
 import { ProjectCard } from "@/components/library/ProjectCard";
 import { Button } from "@/components/shared/Button";
-import { Badge, Card, CardHeader, EmptyState } from "@/components/shared/Card";
+import { Card, CardHeader, EmptyState } from "@/components/shared/Card";
 import { PageLoader } from "@/components/shared/Spinner";
 import { useCurrentUser } from "@/hooks/useAuth";
 import { useDashboard } from "@/hooks/useProjects";
@@ -77,12 +77,15 @@ export function Dashboard() {
         <h1 className="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Turn any song into music you can play.</h1>
         <div className="mt-6 flex flex-wrap gap-2">
           <NewProjectButton size="lg" />
-          <Button variant="secondary" size="lg" disabled title="Available in Phase 2">
-            <Upload size={16} /> Import audio <Badge>Phase 2</Badge>
-          </Button>
-          <Button variant="secondary" size="lg" disabled title="Available in Phase 2">
-            <Link2 size={16} /> Paste YouTube URL <Badge>Phase 2</Badge>
-          </Button>
+          <Link href="/import?tab=upload" className="inline-flex h-12 items-center gap-2 rounded-lg border border-border bg-panel px-5 text-base font-medium hover:bg-panel-hover">
+            <Upload size={16} /> Import audio
+          </Link>
+          <Link href="/import?tab=record" className="inline-flex h-12 items-center gap-2 rounded-lg border border-border bg-panel px-5 text-base font-medium hover:bg-panel-hover">
+            <Mic size={16} /> Record
+          </Link>
+          <Link href="/import?tab=youtube" className="inline-flex h-12 items-center gap-2 rounded-lg border border-border bg-panel px-5 text-base font-medium hover:bg-panel-hover">
+            <Link2 size={16} /> Paste YouTube URL
+          </Link>
         </div>
       </section>
 
@@ -167,7 +170,7 @@ export function Dashboard() {
                 ))}
               </ul>
             ) : (
-              <p className="px-5 pb-5 text-sm text-muted">Nothing imported yet. Audio import arrives in Phase 2.</p>
+              <p className="px-5 pb-5 text-sm text-muted">Nothing imported yet. <Link href="/import" className="text-accent hover:underline">Import a song</Link>.</p>
             )}
           </Card>
 
