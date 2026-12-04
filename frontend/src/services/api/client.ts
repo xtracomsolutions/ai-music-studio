@@ -38,6 +38,17 @@ export function buildQuery(params?: Query): string {
 /** Fired when any request comes back 401, so the app can return to the login screen. */
 export const UNAUTHORIZED_EVENT = "ams:unauthorized";
 
+/** Parse a fetch/XHR response body into data or an ApiError (shared by fetch and XHR paths). */
+export function toApiError(status: number, statusText: string, data: unknown): ApiError {
+  const err = (data as ApiErrorBody | null)?.error;
+  return new ApiError(
+    status,
+    err?.code ?? "http_error",
+    err?.message ?? (status >= 500 ? "The server had a problem. Please try again." : statusText || "Request failed"),
+    err?.details ?? null,
+  );
+}
+
 export async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; query?: Query; signal?: AbortSignal } = {},
@@ -63,16 +74,10 @@ export async function request<T>(
   }
 
   if (!res.ok) {
-    const err = (data as ApiErrorBody | null)?.error;
     if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/auth/")) {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
-    throw new ApiError(
-      res.status,
-      err?.code ?? "http_error",
-      err?.message ?? (res.status >= 500 ? "The server had a problem. Please try again." : res.statusText),
-      err?.details ?? null,
-    );
+    throw toApiError(res.status, res.statusText, data);
   }
   return data as T;
 }

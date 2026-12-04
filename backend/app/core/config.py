@@ -34,6 +34,35 @@ class Settings(BaseSettings):
     # Storage quota defaults (bytes) per plan
     free_storage_quota_bytes: int = 2 * 1024**3
 
+    # Object storage: "local" (filesystem, for development/tests) or "s3" (S3, R2, MinIO)
+    storage_backend: Literal["local", "s3"] = "local"
+    local_storage_path: str = "./storage"
+    s3_endpoint_url: str | None = None
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "ams-media"
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    s3_create_bucket: bool = False
+
+    # Imports
+    max_upload_bytes: int = 100 * 1024**2
+    max_audio_duration_seconds: int = 20 * 60
+    temp_dir: str | None = None  # defaults to the system temp directory
+    signed_url_ttl_seconds: int = 15 * 60
+    ffprobe_path: str = "ffprobe"
+    ffmpeg_path: str = "ffmpeg"
+    waveform_points: int = 800
+
+    # YouTube: metadata and embeds only. With no key, the public oEmbed endpoint is used
+    # (title, channel, thumbnail; no duration).
+    youtube_api_key: str | None = None
+    youtube_api_base: str = "https://www.googleapis.com/youtube/v3"
+    youtube_oembed_url: str = "https://www.youtube.com/oembed"
+
+    # Housekeeping: expired source audio and abandoned temp files
+    cleanup_interval_minutes: int = 60
+    deleted_project_grace_days: int = 30
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"

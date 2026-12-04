@@ -45,8 +45,20 @@ music, lead sheets, chord charts, a piano roll, MIDI and MusicXML. The key desig
    └─────────────────────────────────────────────┘
 ```
 
-Built in Phase 1: Next.js, FastAPI, PostgreSQL, Docker Compose. Object storage, Redis and
-workers are added in the phase that first needs them.
+Built in Phase 1: Next.js, FastAPI, PostgreSQL, Docker Compose. Phase 2 added object storage
+(MinIO in Docker, any S3-compatible store in production, or a local folder for development) and
+FFmpeg in the backend image. Redis and workers are added in Phase 3.
+
+**Imports (Phase 2).** Uploads and recordings are streamed to a temp file with a size limit,
+checked by content with `ffprobe` (never by file name), decoded once with `ffmpeg` to get waveform
+peaks and a reliable duration (browser recordings often have no duration header), checked against
+the user's storage quota, then stored under `users/{user}/projects/{project}/sources/{id}.{ext}`.
+Audio is never served from a public bucket: the browser asks for a signed URL
+(`/api/media/{id}?exp&sig`, HMAC, 15 minutes) and the API streams it with Range support. Sources
+get a `retain_until` date from the user's audio-retention preference; a cleanup task (run hourly
+inside the API, or `python -m app.tasks.cleanup`) deletes expired audio, audio of projects deleted
+more than 30 days ago, and stale temp files. YouTube links store metadata and play through the
+privacy-enhanced embed (`youtube-nocookie.com`); no audio is extracted.
 
 **Auth.** Argon2id password hashes. Login issues a JWT (HS256) whose session id is recorded in
 `auth_sessions`, so logout really revokes it server-side. Browsers receive it as an HttpOnly,
@@ -83,21 +95,23 @@ ai-music-studio/
 ├── README.md  DEVELOPMENT_STATUS.md
 ```
 
-Later phases add `components/{audio-import,audio-player,notation,piano-roll,chord-editor,transpose,export}`,
-`services/{audio,music,playback}`, `app/(studio)/import`, `pricing`, `admin`, and `backend/app/workers/`.
+Phase 2 added `app/(studio)/import`, `components/{audio-import,audio-player}`, `services/audio`,
+`hooks/useRecorder`, and on the backend `services/{storage,audio,imports,youtube}`, `api/routes/imports`
+and `tasks/cleanup`. Later phases add `components/{notation,piano-roll,chord-editor,transpose,export}`,
+`services/{music,playback}`, `pricing`, `admin`, and `backend/app/workers/`.
 
 ## 4. Technical dependencies
 
-| Layer | Phase 1 (installed) | Later phases |
+| Layer | Installed (Phases 1–2) | Later phases |
 |---|---|---|
-| Frontend | Next.js 16.5, React 19.3, TypeScript 5, Tailwind CSS 4, TanStack Query 5, lucide-react | OpenSheetMusicDisplay (P4), Tone.js (P4), wavesurfer.js (P2), Workbox/serwist (P7), Capacitor (P7) |
-| Backend | Python 3.13, FastAPI, SQLAlchemy 2, Alembic, psycopg 3, Pydantic 2, pwdlib[argon2], PyJWT | boto3 (P2), redis + RQ/Arq (P3), librosa, Basic Pitch, Demucs, music21, pretty_midi (P3), ReportLab or MuseScore CLI for PDF (P6) |
-| System | PostgreSQL 16 | FFmpeg (P2/P3), Redis (P3), MinIO/S3 (P2), FluidSynth + a permissively licensed SoundFont for audio rendering (P6) |
+| Frontend | Next.js 16.5, React 19.3, TypeScript 5, Tailwind CSS 4, TanStack Query 5, lucide-react | OpenSheetMusicDisplay (P4), Tone.js (P4), Workbox/serwist (P7), Capacitor (P7) |
+| Backend | Python 3.13, FastAPI, SQLAlchemy 2, Alembic, psycopg 3, Pydantic 2, pwdlib[argon2], PyJWT; boto3, httpx, python-multipart (P2) | redis + RQ/Arq (P3), librosa, Basic Pitch, Demucs, music21, pretty_midi (P3), ReportLab or MuseScore CLI for PDF (P6) |
+| System | PostgreSQL 16; FFmpeg, MinIO/S3 (P2) | Redis (P3), FluidSynth + a permissively licensed SoundFont for audio rendering (P6) |
 | Tooling | pytest, ruff, mypy (strict), ESLint, Vitest, Testing Library, Playwright | |
 
 ## 5. External services that need API keys
 
-None are needed for Phase 1.
+None are required to run Phases 1–2. A YouTube Data API key is optional (without it, oEmbed supplies title, channel and thumbnail, but not duration).
 
 | Service | Phase | Needed for | Notes |
 |---|---|---|---|
@@ -143,7 +157,7 @@ exports; track → notes) are all foreign keys with `ON DELETE CASCADE` from the
 ## 7. Phase checklist
 
 - [x] **Phase 1, Foundation:** repo, FastAPI, PostgreSQL + migrations, auth, dark UI, dashboard, project library, Docker
-- [ ] **Phase 2, Import Studio:** object storage, upload (MP3/WAV/M4A/FLAC/OGG) with size/format validation and progress, microphone recording, waveform preview, duration detection, YouTube metadata + embed, rights confirmation
+- [x] **Phase 2, Import Studio:** object storage, upload (MP3/WAV/M4A/FLAC/OGG) with size/format validation and progress, microphone recording, waveform preview, duration detection, YouTube metadata + embed, rights confirmation
 - [ ] **Phase 3, AI Transcription Engine:** Redis queue + workers, FFmpeg decode/normalise, tempo/key (librosa), optional Demucs, Basic Pitch → MIDI, chord detection (chroma), confidence, SSE progress, retry, logs
 - [ ] **Phase 4, Music Studio:** OSMD sheet music, piano roll editor, Tone.js playback, tracks, note editing, shared-representation sync
 - [ ] **Phase 5, Chords & Transposition:** chord editor, lead sheets, sections, transposition engine with enharmonic spelling, undo/redo

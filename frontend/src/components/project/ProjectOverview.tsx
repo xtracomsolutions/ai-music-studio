@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock, Disc3, Download, FileStack, Gauge, KeyRound, Layers, Pencil, Upload } from "lucide-react";
+import { Clock, Disc3, Download, FileStack, Gauge, KeyRound, Layers, Pencil } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { ProjectFormDialog } from "@/components/library/ProjectFormDialog";
@@ -8,6 +8,7 @@ import { Button } from "@/components/shared/Button";
 import { Badge, Card, CardHeader } from "@/components/shared/Card";
 import { useToast } from "@/components/shared/Toast";
 import { useLibrary, useProject, useUpdateProject } from "@/hooks/useProjects";
+import { SourcesCard } from "./SourcesCard";
 import { formatRelative } from "@/utils/format";
 
 function Meta({ icon, label, value }: { icon: ReactNode; label: string; value: ReactNode }) {
@@ -36,7 +37,8 @@ export function ProjectOverview() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <Card className="lg:col-span-2">
+      <div className="flex flex-col gap-6 lg:col-span-2">
+      <Card>
         <CardHeader
           title="Song details"
           action={
@@ -57,17 +59,10 @@ export function ProjectOverview() {
           Created {formatRelative(project.created_at)} · Edited {formatRelative(project.updated_at)}
         </p>
       </Card>
+      <SourcesCard projectId={project.id} />
+      </div>
 
       <div className="flex flex-col gap-6">
-        <Card>
-          <CardHeader title="Audio sources" icon={<Upload size={16} />} />
-          <div className="px-5 pb-5 text-sm text-muted">
-            <p>{project.source_count ? `${project.source_count} source file(s)` : "No audio attached yet."}</p>
-            <p className="mt-2">
-              Upload, record or link audio in the Import Studio. <Badge>Phase 2</Badge>
-            </p>
-          </div>
-        </Card>
         <Card>
           <CardHeader title="Arrangement" icon={<Layers size={16} />} />
           <div className="px-5 pb-5 text-sm text-muted">
