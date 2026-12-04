@@ -13,6 +13,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -58,10 +59,19 @@ class SourceMedia(UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin, Base):
 
 
 class TranscriptionJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """One run of the transcription pipeline. Retrying reuses the same row (attempt + 1)."""
+
     __tablename__ = "transcription_jobs"
     __table_args__ = (
         Index("ix_transcription_jobs_status_created", "status", "created_at"),
         CheckConstraint("progress >= 0 AND progress <= 100", "progress_range"),
+        # At most one queued or running job per project.
+        Index(
+            "uq_transcription_jobs_active_project",
+            "project_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -80,6 +90,19 @@ class TranscriptionJob(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     error_message: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    requested_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
+    cancel_requested: Mapped[bool] = mapped_column(default=False, server_default="false")
+    # Liveness: the worker updates this while it runs the job; stale jobs are re-queued.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    worker_id: Mapped[str | None] = mapped_column(String(64))
+    # [{key, label, status, started_at, finished_at, seconds}] for the progress UI.
+    stages: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
+    # Summary of the results: counts, artifact storage keys, confidence breakdown.
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    confidence: Mapped[float | None] = mapped_column(Float)
 
     project: Mapped["Project"] = relationship(back_populates="transcription_jobs")
     logs: Mapped[list["ProcessingLog"]] = relationship(
@@ -117,6 +140,7 @@ class AudioAnalysis(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     musical_key: Mapped[str | None] = mapped_column(String(16))
     key_confidence: Mapped[float | None] = mapped_column(Float)
     time_signature: Mapped[str | None] = mapped_column(String(8))
+    time_signature_confidence: Mapped[float | None] = mapped_column(Float)
     loudness_lufs: Mapped[float | None] = mapped_column(Float)
     overall_confidence: Mapped[float | None] = mapped_column(Float)
     beat_times: Mapped[list[float] | None] = mapped_column(JSONB)

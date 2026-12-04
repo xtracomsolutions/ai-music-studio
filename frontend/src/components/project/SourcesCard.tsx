@@ -101,7 +101,7 @@ export function SourcesCard({ projectId }: { projectId: string }) {
             <Link href={`/import?project=${projectId}`} className="text-accent hover:underline">Upload, record or link a song</Link>.
           </p>
         )}
-        <p className="mt-4 text-xs text-muted">AI transcription of these sources arrives in Phase 3.</p>
+        <p className="mt-4 text-xs text-muted">Uploaded and recorded audio can be transcribed with AI transcription above.</p>
       </div>
       <ConfirmDialog
         open={!!deleting}

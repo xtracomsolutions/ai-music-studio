@@ -59,6 +59,17 @@ class Settings(BaseSettings):
     youtube_api_base: str = "https://www.googleapis.com/youtube/v3"
     youtube_oembed_url: str = "https://www.youtube.com/oembed"
 
+    # Transcription jobs (Phase 3). Workers run `python -m app.worker`.
+    worker_poll_seconds: float = 2.0
+    worker_heartbeat_seconds: float = 15.0
+    # A running job whose worker has not reported for this long is re-queued (or failed
+    # once it has used all its attempts).
+    worker_stale_after_seconds: int = 300
+    job_max_attempts: int = 3
+    progress_poll_seconds: float = 0.5  # how often the SSE stream checks for changes
+    basic_pitch_onset_threshold: float = 0.5
+    basic_pitch_frame_threshold: float = 0.3
+
     # Housekeeping: expired source audio and abandoned temp files
     cleanup_interval_minutes: int = 60
     deleted_project_grace_days: int = 30

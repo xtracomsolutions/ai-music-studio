@@ -6,7 +6,12 @@ import type { ProjectFilters, ProjectInput } from "@/types/api";
 import { queryKeys } from "./queryKeys";
 
 export function useDashboard() {
-  return useQuery({ queryKey: queryKeys.dashboard, queryFn: dashboardApi.get });
+  return useQuery({
+    queryKey: queryKeys.dashboard,
+    queryFn: dashboardApi.get,
+    // Keep the processing queue moving while transcriptions run.
+    refetchInterval: (q) => (q.state.data?.processing_queue.length ? 3000 : false),
+  });
 }
 
 export function useLibrary() {

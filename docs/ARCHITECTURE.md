@@ -39,15 +39,32 @@ music, lead sheets, chord charts, a piano roll, MIDI and MusicXML. The key desig
    └─────────────────────────────────────────────┘──────►│ Object store │ (P2: MinIO/S3)
                           │ enqueue                       └──────────────┘
                           ▼
-   ┌─────────────────────────────────────────────┐       ┌──────────────┐
-   │ Workers (P3): FFmpeg · librosa · Demucs ·   │◄─────►│ Redis queue  │ (P3)
-   │ Basic Pitch · music21 · pretty_midi         │       └──────────────┘
+   ┌─────────────────────────────────────────────┐
+   │ Workers (P3): FFmpeg · librosa · Basic Pitch│  claim jobs from PostgreSQL
+   │ (ONNX) · music21 · pretty_midi              │  (FOR UPDATE SKIP LOCKED)
    └─────────────────────────────────────────────┘
 ```
 
 Built in Phase 1: Next.js, FastAPI, PostgreSQL, Docker Compose. Phase 2 added object storage
 (MinIO in Docker, any S3-compatible store in production, or a local folder for development) and
-FFmpeg in the backend image. Redis and workers are added in Phase 3.
+FFmpeg in the backend image. Phase 3 added transcription workers (same image,
+`python -m app.worker`); the job queue is a PostgreSQL table rather than Redis (see below).
+
+**Transcription (Phase 3).** `POST /api/transcriptions` inserts a `transcription_jobs` row in the
+request's transaction. Workers claim the oldest queued job with `SELECT ... FOR UPDATE SKIP
+LOCKED`, so any number of workers can run without a broker and no job is lost: a background
+thread refreshes `heartbeat_at`, and a job whose worker goes silent for
+`WORKER_STALE_AFTER_SECONDS` is re-queued (or failed after `max_attempts`). A partial unique index
+allows one active job per project. Each pipeline stage is its own module in
+`backend/app/pipeline/` (decode, spectral, rhythm, tonality, notes, chords, quantize, midi,
+notation, confidence) with plain inputs and outputs; `runner.py` chains them, commits stage
+status and log lines as they happen, checks for cancellation between stages, and writes all
+results in one final transaction (tracks + notes, chords, analysis, sheet music, project key /
+tempo / time signature). MIDI and MusicXML go to object storage under
+`users/{user}/projects/{project}/transcriptions/{job}/`. The API streams progress to the browser
+as Server-Sent Events by polling the job row (`PROGRESS_POLL_SECONDS`), which works through the
+Next.js proxy and any HTTP load balancer. Basic Pitch runs from its bundled ONNX model with
+onnxruntime: TensorFlow is not installed (it has no Python 3.13 wheels and adds ~500 MB).
 
 **Imports (Phase 2).** Uploads and recordings are streamed to a temp file with a size limit,
 checked by content with `ffprobe` (never by file name), decoded once with `ffmpeg` to get waveform
@@ -158,7 +175,7 @@ exports; track → notes) are all foreign keys with `ON DELETE CASCADE` from the
 
 - [x] **Phase 1, Foundation:** repo, FastAPI, PostgreSQL + migrations, auth, dark UI, dashboard, project library, Docker
 - [x] **Phase 2, Import Studio:** object storage, upload (MP3/WAV/M4A/FLAC/OGG) with size/format validation and progress, microphone recording, waveform preview, duration detection, YouTube metadata + embed, rights confirmation
-- [ ] **Phase 3, AI Transcription Engine:** Redis queue + workers, FFmpeg decode/normalise, tempo/key (librosa), optional Demucs, Basic Pitch → MIDI, chord detection (chroma), confidence, SSE progress, retry, logs
+- [x] **Phase 3, AI Transcription Engine:** PostgreSQL job queue + workers, FFmpeg decode/normalise, HPSS separation, tempo/beats/metre and key (librosa), Basic Pitch → notes → melody/bass/harmony, chord detection (chroma + Viterbi), quantisation, MIDI (pretty_midi), MusicXML (music21), confidence, SSE progress, retry, cancel, logs. Deferred: Demucs, Whisper lyrics
 - [ ] **Phase 4, Music Studio:** OSMD sheet music, piano roll editor, Tone.js playback, tracks, note editing, shared-representation sync
 - [ ] **Phase 5, Chords & Transposition:** chord editor, lead sheets, sections, transposition engine with enharmonic spelling, undo/redo
 - [ ] **Phase 6, Export:** PDF score/lead sheet/chord chart, MIDI, MusicXML, MP3/WAV rendering, export management

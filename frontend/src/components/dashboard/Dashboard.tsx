@@ -10,6 +10,7 @@ import { Card, CardHeader, EmptyState } from "@/components/shared/Card";
 import { PageLoader } from "@/components/shared/Spinner";
 import { useCurrentUser } from "@/hooks/useAuth";
 import { useDashboard } from "@/hooks/useProjects";
+import { stageLabel } from "@/services/music/transcription";
 import type { Dashboard as DashboardData } from "@/types/api";
 import { formatBytes, formatDuration, formatRelative, greeting } from "@/utils/format";
 
@@ -147,12 +148,12 @@ export function Dashboard() {
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-bg-2">
                       <div className="h-full bg-accent" style={{ width: `${j.progress}%` }} />
                     </div>
-                    <p className="mt-1 text-xs text-muted capitalize">{j.current_stage ?? j.status}</p>
+                    <p className="mt-1 text-xs text-muted">{stageLabel(j.current_stage, j.status)}</p>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="px-5 pb-5 text-sm text-muted">No transcriptions running. AI transcription arrives in Phase 3.</p>
+              <p className="px-5 pb-5 text-sm text-muted">No transcriptions running. Open a project with audio and choose Transcribe.</p>
             )}
           </Card>
 

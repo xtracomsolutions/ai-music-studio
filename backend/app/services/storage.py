@@ -27,6 +27,7 @@ class Storage(Protocol):
     def iter_range(self, key: str, start: int, end: int) -> Iterator[bytes]: ...
     def delete(self, key: str) -> None: ...
     def exists(self, key: str) -> bool: ...
+    def download_to(self, key: str, path: str) -> None: ...
 
 
 class LocalStorage:
@@ -64,6 +65,9 @@ class LocalStorage:
 
     def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+    def download_to(self, key: str, path: str) -> None:
+        shutil.copyfile(self._path(key), path)
 
 
 class S3Storage:
@@ -104,6 +108,9 @@ class S3Storage:
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
 
+    def download_to(self, key: str, path: str) -> None:
+        self.client.download_file(self.bucket, key, path)
+
 
 @lru_cache
 def get_storage() -> Storage:
@@ -115,6 +122,10 @@ def get_storage() -> Storage:
 
 def source_key(user_id: UUID, project_id: UUID, source_id: UUID, ext: str) -> str:
     return f"users/{user_id}/projects/{project_id}/sources/{source_id}.{ext}"
+
+
+def transcription_key(user_id: UUID, project_id: UUID, job_id: UUID, filename: str) -> str:
+    return f"users/{user_id}/projects/{project_id}/transcriptions/{job_id}/{filename}"
 
 
 # ---- Signed download URLs --------------------------------------------------------------

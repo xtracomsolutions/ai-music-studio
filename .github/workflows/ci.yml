@@ -60,4 +60,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t ai-music-studio-backend backend
       - run: docker run --rm --entrypoint ffprobe ai-music-studio-backend -version
+      # The transcription worker's model (Basic Pitch via onnxruntime) loads inside the image.
+      - run: docker run --rm --entrypoint python ai-music-studio-backend -c "from app.pipeline.notes import _model; _model(); import music21, librosa; print('pipeline ok')"
       - run: docker build -t ai-music-studio-frontend frontend

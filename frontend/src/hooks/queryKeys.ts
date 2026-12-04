@@ -9,4 +9,6 @@ export const queryKeys = {
   project: (id: string) => ["project", id] as const,
   preferences: ["preferences"] as const,
   instruments: ["instruments"] as const,
+  transcriptions: (projectId: string) => ["transcriptions", projectId] as const,
+  transcription: (id: string) => ["transcription", id] as const,
 };

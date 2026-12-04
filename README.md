@@ -5,9 +5,10 @@
 AI Music Studio is a mobile-first web platform that turns audio you are authorised to use into
 editable, playable music: sheet music, lead sheets, chord charts, a piano roll, MIDI and MusicXML.
 
-> **Status: Phases 1–2 complete.** Accounts, the dark studio interface, the dashboard, the project
-> library and the Import Studio (audio upload, microphone recording, YouTube links) work end to end
-> on real data. AI transcription, notation, playback and export arrive in Phases 3 to 6.
+> **Status: Phases 1–3 complete.** Accounts, the dark studio interface, the dashboard, the project
+> library, the Import Studio (audio upload, microphone recording, YouTube links) and the AI
+> transcription engine (tempo, key, metre, notes, melody, bass, chords, MIDI and MusicXML, with live
+> progress) work end to end on real audio. Notation, playback and export arrive in Phases 4 to 6.
 > See [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md).
 
 | Dashboard | Library | Mobile |
@@ -18,10 +19,15 @@ editable, playable music: sheet music, lead sheets, chord charts, a piano roll, 
 |---|---|---|
 | ![Upload](docs/screenshots/p2-01-upload-ready.png) | ![Sources](docs/screenshots/p2-02-project-sources.png) | ![Mobile import](docs/screenshots/p2-05-mobile-import.png) |
 
+| Transcription: live progress | Transcription results | Mobile results |
+|---|---|---|
+| ![Progress](docs/screenshots/p3-01-progress.png) | ![Results](docs/screenshots/p3-02-results.png) | ![Mobile results](docs/screenshots/p3-03-mobile-results.png) |
+
 ## Tech stack
 
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, TanStack Query
 - **Backend:** FastAPI, SQLAlchemy 2, Alembic, Pydantic 2, Argon2id, JWT sessions
+- **Audio & AI (Phase 3):** FFmpeg, librosa, Basic Pitch (ONNX Runtime), pretty_midi, music21; a PostgreSQL-backed job queue and worker
 - **Database:** PostgreSQL 16
 - **Tooling:** Docker Compose, pytest, ruff, mypy, ESLint, Vitest, Playwright
 
@@ -41,6 +47,7 @@ docker compose up --build
 - App: http://localhost:3000 (create an account on the sign-up page)
 - API docs: http://localhost:8000/api/docs
 - MinIO console (stored audio): http://localhost:9001 (user `S3_ACCESS_KEY_ID`, password `S3_SECRET_ACCESS_KEY`)
+- Transcriptions run in the `worker` container. Run more in parallel with `docker compose up --scale worker=3`.
 
 Migrations run automatically when the backend container starts.
 
@@ -61,6 +68,8 @@ export JWT_SECRET=$(openssl rand -hex 32)
 export STORAGE_BACKEND=local LOCAL_STORAGE_PATH=./storage   # or point S3_* at MinIO/S3
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload
+# In another terminal (same environment variables): the transcription worker
+uv run python -m app.worker
 
 # 3. Frontend  (http://localhost:3000), in another terminal
 cd frontend
@@ -86,6 +95,7 @@ npm run lint && npm run typecheck && npm test && npm run build
 # End-to-end (with backend and frontend running; needs Playwright + Chromium)
 BASE_URL=http://localhost:3000 npm run test:e2e
 BASE_URL=http://localhost:3000 AUDIO_FILE=/path/to/short.wav node e2e/import.mjs
+BASE_URL=http://localhost:3000 AUDIO_FILE=/path/to/song.ogg node e2e/transcribe.mjs   # needs a running worker
 ```
 
 CI runs all of the above (except end-to-end) on every push: `.github/workflows/ci.yml`.
@@ -110,10 +120,13 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `SIGNED_URL_TTL_SECONDS` | Lifetime of playback links (default 900) |
 | `CLEANUP_INTERVAL_MINUTES` | How often expired audio is purged (default 60; `0` disables the in-process loop) |
 | `YOUTUBE_API_KEY` | Optional YouTube Data API v3 key. Without it, oEmbed gives title, channel and thumbnail but no duration |
+| `WORKER_POLL_SECONDS`, `WORKER_HEARTBEAT_SECONDS`, `WORKER_STALE_AFTER_SECONDS`, `JOB_MAX_ATTEMPTS` | Transcription worker: idle polling, liveness heartbeat, when a silent job is re-queued, automatic retries |
+| `PROGRESS_POLL_SECONDS` | How often the live progress stream (SSE) checks a job |
+| `BASIC_PITCH_ONSET_THRESHOLD`, `BASIC_PITCH_FRAME_THRESHOLD` | Note detection sensitivity (higher = fewer, more certain notes) |
 
-No third-party API key is required for Phases 1–2. Keys for later phases are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-external-services-that-need-api-keys).
+No third-party API key is required for Phases 1–3; all audio analysis runs on your own servers. Keys for later phases are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-external-services-that-need-api-keys).
 
-## Deployment (Phases 1–2)
+## Deployment (Phases 1–3)
 
 1. Provision PostgreSQL 16 and set `DATABASE_URL`.
 2. Set `ENVIRONMENT=production`, a strong `JWT_SECRET`, `COOKIE_SECURE=true`.
@@ -123,7 +136,10 @@ No third-party API key is required for Phases 1–2. Keys for later phases are l
    serves only the frontend publicly. The frontend proxies `/api`.
 5. Provide an S3-compatible bucket (private; no public access) and set the `S3_*` variables.
    The backend image already includes FFmpeg.
-6. Back up the Postgres volume daily (`pg_dump`). A fuller deployment guide comes in Phase 8.
+6. Run at least one transcription worker from the backend image with `python -m app.worker`
+   and the same environment as the API. Each worker handles one job at a time and needs about
+   1–2 GB of RAM for a 20-minute song; add workers to process more jobs in parallel.
+7. Back up the Postgres volume daily (`pg_dump`). A fuller deployment guide comes in Phase 8.
 
 ## Project layout
 
