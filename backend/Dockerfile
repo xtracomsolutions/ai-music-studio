@@ -12,7 +12,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY . .
-RUN useradd --create-home --uid 1001 ams && mkdir -p /data/storage && chown -R ams /app /data
+RUN useradd --create-home --uid 1001 ams && mkdir -p /data/storage /models && chown -R ams /app /data /models
 USER ams
 ENV PATH="/app/.venv/bin:$PATH"
 EXPOSE 8000

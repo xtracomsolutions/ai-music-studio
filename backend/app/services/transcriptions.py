@@ -18,6 +18,7 @@ from app.core.errors import AppError, ConflictError, NotFoundError
 from app.models import (
     AudioAnalysis,
     ChordProgression,
+    Lyric,
     MusicalTrack,
     ProcessingLog,
     Project,
@@ -26,6 +27,7 @@ from app.models import (
     User,
 )
 from app.models.enums import JobStatus, LogLevel, ProjectStatus, SourceKind
+from app.pipeline import lyrics as lyrics_stage
 from app.pipeline.runner import initial_stages
 from app.services import projects as project_svc
 
@@ -92,7 +94,12 @@ def _log(db: Session, job: TranscriptionJob, message: str, level: LogLevel = Log
 
 
 def create_job(
-    db: Session, user: User, project_id: uuid.UUID, source_id: uuid.UUID | None
+    db: Session,
+    user: User,
+    project_id: uuid.UUID,
+    source_id: uuid.UUID | None,
+    lyrics: bool = False,
+    lyrics_permitted: bool = False,
 ) -> TranscriptionJob:
     project = project_svc.get_owned_project(db, user, project_id)
     source = _pick_source(db, project, source_id)
@@ -100,6 +107,18 @@ def create_job(
         raise AppError(
             422, "rights_not_confirmed", "Confirm you are authorised to use this audio first."
         )
+    options: dict[str, object] = {}
+    if lyrics:
+        _, available, reason = lyrics_stage.availability()
+        if not available:
+            raise AppError(422, "lyrics_unavailable", reason or "Lyrics are not available")
+        if not lyrics_permitted:
+            raise AppError(
+                422,
+                "lyrics_permission_required",
+                "Confirm you have permission to store this song's lyrics.",
+            )
+        options = {"lyrics": True, "lyrics_permitted": True}
     job = TranscriptionJob(
         project_id=project.id,
         source_media_id=source.id,
@@ -108,8 +127,8 @@ def create_job(
         progress=0,
         attempt=1,
         max_attempts=get_settings().job_max_attempts,
-        stages=initial_stages(),
-        options={},
+        stages=initial_stages(options),
+        options=options,
     )
     db.add(job)
     try:
@@ -151,7 +170,7 @@ def retry_job(db: Session, user: User, job_id: uuid.UUID) -> TranscriptionJob:
     job.finished_at = None
     job.heartbeat_at = None
     job.worker_id = None
-    job.stages = initial_stages()
+    job.stages = initial_stages(job.options)
     try:
         db.flush()
     except IntegrityError as exc:
@@ -237,6 +256,17 @@ def project_tracks(db: Session, user: User, project_id: uuid.UUID) -> list[Music
     )
 
 
+def project_lyrics(db: Session, user: User, project_id: uuid.UUID) -> list[Lyric]:
+    project = project_svc.get_owned_project(db, user, project_id)
+    return list(
+        db.scalars(
+            select(Lyric)
+            .where(Lyric.project_id == project.id, Lyric.is_permitted.is_(True))
+            .order_by(Lyric.start_beat.nulls_last(), Lyric.created_at)
+        )
+    )
+
+
 def project_chords(db: Session, user: User, project_id: uuid.UUID) -> list[ChordProgression]:
     project = project_svc.get_owned_project(db, user, project_id)
     return list(
@@ -274,7 +304,7 @@ def claim_next_job(db: Session, worker_id: str) -> uuid.UUID | None:
     job.started_at = _now()
     job.heartbeat_at = _now()
     job.progress = 0
-    job.stages = initial_stages()
+    job.stages = initial_stages(job.options)
     _log(db, job, f"Started on worker {worker_id} (attempt {job.attempt})")
     db.commit()
     return job.id
@@ -294,7 +324,7 @@ def recover_stale_jobs(db: Session) -> int:
             job.status = JobStatus.QUEUED
             job.worker_id = None
             job.progress = 0
-            job.stages = initial_stages()
+            job.stages = initial_stages(job.options)
             _log(
                 db,
                 job,

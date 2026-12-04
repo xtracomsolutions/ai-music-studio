@@ -13,6 +13,27 @@ class TranscriptionCreate(BaseModel):
     source_id: uuid.UUID | None = Field(
         default=None, description="Audio source to transcribe. Defaults to the newest upload."
     )
+    lyrics: bool = Field(default=False, description="Also transcribe lyrics with Whisper.")
+    lyrics_permitted: bool = Field(
+        default=False,
+        description="Required with `lyrics`: the user may store this song's lyrics.",
+    )
+
+
+class TranscriptionConfig(BaseModel):
+    lyrics_provider: str  # local | openai | none
+    lyrics_available: bool
+    lyrics_unavailable_reason: str | None
+    whisper_model: str | None
+
+
+class LyricOut(ORMModel):
+    id: uuid.UUID
+    text: str
+    start_beat: float | None
+    language: str | None
+    source: str
+    section_id: uuid.UUID | None
 
 
 class StageOut(BaseModel):

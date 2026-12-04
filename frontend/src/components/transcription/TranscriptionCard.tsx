@@ -8,6 +8,7 @@ import {
   Circle,
   Download,
   FileMusic,
+  Mic,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -25,9 +26,11 @@ import { useToast } from "@/components/shared/Toast";
 import {
   useAnalysis,
   useChords,
+  useLyrics,
   useLiveTranscription,
   useTracks,
   useTranscriptionActions,
+  useTranscriptionConfig,
   useTranscriptionHistory,
 } from "@/hooks/useTranscription";
 import { sourcesApi } from "@/services/api/imports";
@@ -129,8 +132,13 @@ function LogPanel({ logs, defaultOpen = false }: { logs: ProcessingLog[]; defaul
 function StartPanel({ projectId, sources, onStarted }: { projectId: string; sources: Source[]; onStarted?: () => void }) {
   const toast = useToast();
   const { start } = useTranscriptionActions(projectId);
+  const config = useTranscriptionConfig();
   const [sourceId, setSourceId] = useState<string>(sources[0]?.id ?? "");
+  const [lyrics, setLyrics] = useState(false);
+  const [lyricsPermitted, setLyricsPermitted] = useState(false);
   const selected = sources.find((s) => s.id === sourceId) ?? sources[0];
+  const lyricsAvailable = !!config.data?.lyrics_available;
+  const blocked = lyrics && !lyricsPermitted;
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted">
@@ -153,21 +161,60 @@ function StartPanel({ projectId, sources, onStarted }: { projectId: string; sour
           </select>
         </label>
       )}
+      {lyricsAvailable && (
+        <div className="flex flex-col gap-2 rounded-lg border border-border bg-bg-2 p-3 text-sm">
+          <label className="flex cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              checked={lyrics}
+              onChange={(e) => setLyrics(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[#8B5CF6]"
+            />
+            <span>
+              <span className="flex items-center gap-1.5 font-medium">
+                <Mic size={15} /> Also transcribe lyrics
+              </span>
+              <span className="mt-0.5 block text-xs text-muted">
+                {config.data?.lyrics_provider === "openai"
+                  ? "Sung words are sent to OpenAI's Whisper API for transcription."
+                  : `Sung words are transcribed on this server with Whisper (${config.data?.whisper_model ?? "local"} model).`}{" "}
+                Adds time to the job; if it fails, the music results are still saved.
+              </span>
+            </span>
+          </label>
+          {lyrics && (
+            <label className="ml-7 flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                checked={lyricsPermitted}
+                onChange={(e) => setLyricsPermitted(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[#8B5CF6]"
+              />
+              <span className="text-xs">I wrote these lyrics or have permission to store a copy of them in this project.</span>
+            </label>
+          )}
+        </div>
+      )}
       <div>
         <Button
           loading={start.isPending}
+          disabled={blocked}
           onClick={() =>
-            start.mutate(selected?.id, {
-              onSuccess: () => {
-                toast.success("Transcription started");
-                onStarted?.();
+            start.mutate(
+              { sourceId: selected?.id, lyrics, lyricsPermitted },
+              {
+                onSuccess: () => {
+                  toast.success("Transcription started");
+                  onStarted?.();
+                },
+                onError: (e) => toast.error(e.message),
               },
-              onError: (e) => toast.error(e.message),
-            })
+            )
           }
         >
           <Wand2 size={16} /> Transcribe {sources.length === 1 ? (selected?.original_filename ?? "recording") : ""}
         </Button>
+        {blocked && <p className="mt-1.5 text-xs text-muted">Confirm the lyrics permission to continue.</p>}
       </div>
     </div>
   );
@@ -245,6 +292,8 @@ function ResultsPanel({ projectId, job, logs, onRestart }: { projectId: string; 
   const analysis = useAnalysis(projectId, true);
   const chords = useChords(projectId, true);
   const tracks = useTracks(projectId, true);
+  const lyricsSummary = job.result?.lyrics;
+  const lyrics = useLyrics(projectId, !!lyricsSummary);
   const a = analysis.data;
   const breakdown = job.result?.confidence;
   const hasFiles = !!job.result?.artifacts?.midi;
@@ -302,6 +351,31 @@ function ResultsPanel({ projectId, job, logs, onRestart }: { projectId: string; 
           <p className="mt-1 text-sm text-muted">No chords detected.</p>
         )}
       </div>
+
+      {lyricsSummary && (
+        <div>
+          <p className="flex items-center gap-1.5 text-sm font-medium">
+            <Mic size={14} /> Lyrics
+            {lyricsSummary.language && <span className="text-xs font-normal text-muted">· {lyricsSummary.language}</span>}
+          </p>
+          {lyricsSummary.error ? (
+            <p className="mt-1 text-sm text-warning">Lyric transcription did not complete: {lyricsSummary.error}</p>
+          ) : lyrics.data?.length ? (
+            <ol className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-border bg-bg-2 p-3 text-sm" aria-label="Transcribed lyrics">
+              {lyrics.data.map((l) => (
+                <li key={l.id} className="flex gap-3 py-0.5">
+                  <span className="w-14 shrink-0 font-mono text-xs text-muted">
+                    {l.start_beat != null ? `beat ${Math.floor(l.start_beat) + 1}` : ""}
+                  </span>
+                  <span>{l.text}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-1 text-sm text-muted">{lyrics.isLoading ? "Loading lyrics..." : "No sung words detected."}</p>
+          )}
+        </div>
+      )}
 
       <div>
         <p className="text-sm font-medium">Tracks</p>
@@ -361,6 +435,7 @@ export function TranscriptionCard({ projectId }: { projectId: string }) {
   const { start } = useTranscriptionActions(projectId);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const lyricsAvailable = !!useTranscriptionConfig().data?.lyrics_available;
 
   const audio = (sources.data ?? []).filter((s) => s.kind !== "youtube");
   const status = live?.job.status;
@@ -410,12 +485,12 @@ export function TranscriptionCard({ projectId }: { projectId: string }) {
         confirmLabel="Transcribe again"
         loading={start.isPending}
         onConfirm={() => {
-          if (audio.length > 1) {
+          if (audio.length > 1 || lyricsAvailable) {
             setChoosing(true);
             setConfirmRestart(false);
             return;
           }
-          start.mutate(audio[0]?.id, {
+          start.mutate({ sourceId: audio[0]?.id }, {
             onSuccess: () => {
               setConfirmRestart(false);
               toast.success("Transcription started");

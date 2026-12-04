@@ -11,13 +11,16 @@ from fastapi.responses import StreamingResponse
 from app.api.deps import CurrentUser, DbSession
 from app.core.config import get_settings
 from app.db.session import SessionLocal
-from app.models import ChordProgression, MusicalTrack, TranscriptionJob
+from app.models import ChordProgression, Lyric, MusicalTrack, TranscriptionJob
 from app.models.enums import JobStatus
+from app.pipeline import lyrics as lyrics_stage
 from app.schemas.transcription import (
     AnalysisOut,
     ChordOut,
+    LyricOut,
     ProcessingLogOut,
     TrackOut,
+    TranscriptionConfig,
     TranscriptionCreate,
     TranscriptionDetail,
     TranscriptionOut,
@@ -44,7 +47,30 @@ def _detail(db: DbSession, job: TranscriptionJob) -> TranscriptionDetail:
     summary="Queue an AI transcription of a project's audio",
 )
 def create(body: TranscriptionCreate, user: CurrentUser, db: DbSession) -> TranscriptionJob:
-    return svc.create_job(db, user, body.project_id, body.source_id)
+    return svc.create_job(
+        db, user, body.project_id, body.source_id, body.lyrics, body.lyrics_permitted
+    )
+
+
+@router.get(
+    "/transcriptions/config",
+    response_model=TranscriptionConfig,
+    summary="What this server can transcribe (e.g. whether lyrics are available)",
+)
+def config(_: CurrentUser) -> TranscriptionConfig:
+    provider, available, reason = lyrics_stage.availability()
+    return TranscriptionConfig(
+        lyrics_provider=provider,
+        lyrics_available=available,
+        lyrics_unavailable_reason=reason,
+        whisper_model=(
+            get_settings().whisper_model
+            if provider == "local"
+            else get_settings().openai_whisper_model
+            if provider == "openai"
+            else None
+        ),
+    )
 
 
 @router.get(
@@ -216,6 +242,16 @@ def analysis(project_id: uuid.UUID, user: CurrentUser, db: DbSession) -> Any:
 )
 def tracks(project_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[MusicalTrack]:
     return svc.project_tracks(db, user, project_id)
+
+
+@router.get(
+    "/projects/{project_id}/lyrics",
+    response_model=list[LyricOut],
+    tags=["Music"],
+    summary="Lyrics (AI-transcribed or typed), only those the user may store",
+)
+def lyrics(project_id: uuid.UUID, user: CurrentUser, db: DbSession) -> list[Lyric]:
+    return svc.project_lyrics(db, user, project_id)
 
 
 @router.get(

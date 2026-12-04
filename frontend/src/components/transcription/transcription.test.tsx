@@ -104,7 +104,35 @@ describe("TranscriptionCard", () => {
       expect(fetchMock.mock.calls.some(([u, i]) => String(u) === "/api/transcriptions" && i?.method === "POST")).toBe(true),
     );
     const post = fetchMock.mock.calls.find(([u, i]) => String(u) === "/api/transcriptions" && i?.method === "POST")!;
-    expect(JSON.parse(String(post[1]!.body))).toEqual({ project_id: "p1", source_id: "s1" });
+    expect(JSON.parse(String(post[1]!.body))).toEqual({ project_id: "p1", source_id: "s1", lyrics: false, lyrics_permitted: false });
+    expect(screen.queryByText(/Also transcribe lyrics/)).not.toBeInTheDocument(); // no provider configured
+  });
+
+  it("asks for lyrics permission before transcribing lyrics", async () => {
+    const fetchMock = mockApi({
+      "GET /api/transcriptions/config": {
+        lyrics_provider: "local",
+        lyrics_available: true,
+        lyrics_unavailable_reason: null,
+        whisper_model: "small",
+      },
+      "GET /api/projects/p1/transcriptions": [],
+      "GET /api/projects/p1/sources": [source],
+      "POST /api/transcriptions": { ...job, status: "queued" },
+    });
+    renderWithProviders(<TranscriptionCard projectId="p1" />);
+    await userEvent.click(await screen.findByRole("checkbox", { name: /Also transcribe lyrics/ }));
+    expect(screen.getByText(/on this server with Whisper \(small model\)/)).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: /Transcribe song.wav/ });
+    expect(button).toBeDisabled();
+    await userEvent.click(screen.getByRole("checkbox", { name: /permission to store/ }));
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u, i]) => String(u) === "/api/transcriptions" && i?.method === "POST")).toBe(true),
+    );
+    const post = fetchMock.mock.calls.find(([u, i]) => String(u) === "/api/transcriptions" && i?.method === "POST")!;
+    expect(JSON.parse(String(post[1]!.body))).toMatchObject({ lyrics: true, lyrics_permitted: true });
   });
 
   it("explains that YouTube links cannot be transcribed", async () => {
@@ -148,6 +176,7 @@ describe("TranscriptionCard", () => {
       result: {
         artifacts: { midi: "k1", musicxml: "k2" },
         confidence: { notes: 0.9, chords: 0.7, key: 0.95, tempo: 0.9, metre: 0.4, overall: 0.81 },
+        lyrics: { provider: "local", model: "small", language: "en", lines: 2 },
       },
     };
     mockApi({
@@ -163,6 +192,10 @@ describe("TranscriptionCard", () => {
         { id: "c1", start_beat: 0, duration_beats: 4, symbol: "C", root: "C", quality: "maj", bass: null, confidence: 0.8, is_user_edited: false, section_id: null },
         { id: "c2", start_beat: 4, duration_beats: 4, symbol: "G/B", root: "G", quality: "maj", bass: "B", confidence: 0.3, is_user_edited: false, section_id: null },
       ],
+      "GET /api/projects/p1/lyrics": [
+        { id: "l1", text: "Walking down the river", start_beat: 0, language: "en", source: "whisper", section_id: null },
+        { id: "l2", text: "singing to the morning", start_beat: 7.5, language: "en", source: "whisper", section_id: null },
+      ],
       "GET /api/projects/p1/tracks": [
         { id: "t1", name: "Melody", role: "melody", position: 0, midi_channel: 0, clef: "treble", volume: 0.8, pan: 0, is_muted: false, is_solo: false, instrument_id: null, job_id: "j1", confidence: 0.7, notes: [] },
       ],
@@ -174,6 +207,8 @@ describe("TranscriptionCard", () => {
     expect(screen.getByRole("link", { name: /MIDI/ })).toHaveAttribute("href", "/api/transcriptions/j1/files/midi");
     expect(screen.getByRole("link", { name: /MusicXML/ })).toHaveAttribute("href", "/api/transcriptions/j1/files/musicxml");
     expect(screen.getByText(/estimates, not perfect scores/)).toBeInTheDocument();
+    expect(await screen.findByText("singing to the morning")).toBeInTheDocument();
+    expect(screen.getByText("beat 8")).toBeInTheDocument();
     expect(FakeEventSource.instances).toHaveLength(0); // finished jobs do not stream
   });
 

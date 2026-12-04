@@ -10,6 +10,7 @@ import {
   subscribeToProgress,
   type LiveTranscription,
 } from "@/services/music/transcription";
+import type { TranscriptionOptions } from "@/types/api";
 import { queryKeys } from "./queryKeys";
 
 export function useTranscriptionHistory(projectId: string) {
@@ -87,7 +88,7 @@ export function useTranscriptionActions(projectId: string) {
   };
   return {
     start: useMutation({
-      mutationFn: (sourceId?: string | null) => transcriptionsApi.create(projectId, sourceId),
+      mutationFn: (options: TranscriptionOptions = {}) => transcriptionsApi.create(projectId, options),
       onSuccess: (job) => refresh(job.id),
     }),
     retry: useMutation({ mutationFn: transcriptionsApi.retry, onSuccess: (job) => refresh(job.id) }),
@@ -109,4 +110,13 @@ export function useTracks(projectId: string, enabled: boolean) {
 
 export function useChords(projectId: string, enabled: boolean) {
   return useQuery({ queryKey: ["chords", projectId], queryFn: () => transcriptionsApi.chords(projectId), enabled });
+}
+
+export function useLyrics(projectId: string, enabled: boolean) {
+  return useQuery({ queryKey: ["lyrics", projectId], queryFn: () => transcriptionsApi.lyrics(projectId), enabled });
+}
+
+/** Server-side transcription settings (which lyric provider is configured). Never contains secrets. */
+export function useTranscriptionConfig() {
+  return useQuery({ queryKey: ["transcription-config"], queryFn: transcriptionsApi.config, staleTime: 5 * 60_000 });
 }

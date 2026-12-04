@@ -1,12 +1,28 @@
-import type { AudioAnalysis, Chord, MusicalTrack, Transcription, TranscriptionDetail } from "@/types/api";
+import type {
+  AudioAnalysis,
+  Chord,
+  Lyric,
+  MusicalTrack,
+  Transcription,
+  TranscriptionConfig,
+  TranscriptionDetail,
+  TranscriptionOptions,
+} from "@/types/api";
 import { request } from "./client";
 
 export const transcriptionsApi = {
-  create: (projectId: string, sourceId?: string | null) =>
+  create: (projectId: string, options: TranscriptionOptions = {}) =>
     request<Transcription>("/transcriptions", {
       method: "POST",
-      body: { project_id: projectId, source_id: sourceId ?? null },
+      body: {
+        project_id: projectId,
+        source_id: options.sourceId ?? null,
+        lyrics: !!options.lyrics,
+        lyrics_permitted: !!options.lyricsPermitted,
+      },
     }),
+  config: () => request<TranscriptionConfig>("/transcriptions/config"),
+  lyrics: (projectId: string) => request<Lyric[]>(`/projects/${projectId}/lyrics`),
   get: (id: string) => request<TranscriptionDetail>(`/transcriptions/${id}`),
   retry: (id: string) => request<Transcription>(`/transcriptions/${id}/retry`, { method: "POST" }),
   cancel: (id: string) => request<Transcription>(`/transcriptions/${id}/cancel`, { method: "POST" }),

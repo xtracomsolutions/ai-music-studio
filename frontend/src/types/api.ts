@@ -254,6 +254,7 @@ export interface TranscriptionResult {
   tempo_bpm?: number;
   time_signature?: string;
   replaced_by?: string;
+  lyrics?: { provider?: string; model?: string; language?: string | null; lines?: number; error?: string } | null;
 }
 
 export interface Transcription {
@@ -282,6 +283,30 @@ export interface ProcessingLog {
   message: string;
   details: Record<string, unknown> | null;
   created_at: string;
+}
+
+export type LyricsProvider = "local" | "openai" | "none";
+
+export interface TranscriptionConfig {
+  lyrics_provider: LyricsProvider;
+  lyrics_available: boolean;
+  lyrics_unavailable_reason: string | null;
+  whisper_model: string | null;
+}
+
+export interface Lyric {
+  id: string;
+  text: string;
+  start_beat: number | null;
+  language: string | null;
+  source: string;
+  section_id: string | null;
+}
+
+export interface TranscriptionOptions {
+  sourceId?: string | null;
+  lyrics?: boolean;
+  lyricsPermitted?: boolean;
 }
 
 export interface TranscriptionDetail extends Transcription {

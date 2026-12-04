@@ -134,7 +134,7 @@ None are required to run Phases 1–2. A YouTube Data API key is optional (witho
 |---|---|---|---|
 | **YouTube Data API v3** (Google Cloud) | 2 | Title, thumbnail, duration, channel | Free quota. Metadata and embed only: no audio download. |
 | **S3-compatible storage** (AWS S3, Cloudflare R2, or self-hosted MinIO) | 2 | Audio and exports | MinIO in Docker for development needs no external account. |
-| Whisper | 3 (optional) | Lyric transcription | Can run locally (open-source model, no key) or via a hosted API (key). Decision needed. |
+| Whisper | 3 (optional) | Lyric transcription | Switchable with `LYRICS_PROVIDER`: local faster-whisper (default, no key) or OpenAI's hosted API (key on the server only). Opt-in per job with a lyrics permission. |
 | Payments (e.g. Stripe) | 8 | Subscriptions | Tables are ready (`subscriptions`); not built until commercial launch. |
 | Error monitoring (e.g. Sentry) | 8 | Production error tracking | Optional. |
 
@@ -175,7 +175,7 @@ exports; track → notes) are all foreign keys with `ON DELETE CASCADE` from the
 
 - [x] **Phase 1, Foundation:** repo, FastAPI, PostgreSQL + migrations, auth, dark UI, dashboard, project library, Docker
 - [x] **Phase 2, Import Studio:** object storage, upload (MP3/WAV/M4A/FLAC/OGG) with size/format validation and progress, microphone recording, waveform preview, duration detection, YouTube metadata + embed, rights confirmation
-- [x] **Phase 3, AI Transcription Engine:** PostgreSQL job queue + workers, FFmpeg decode/normalise, HPSS separation, tempo/beats/metre and key (librosa), Basic Pitch → notes → melody/bass/harmony, chord detection (chroma + Viterbi), quantisation, MIDI (pretty_midi), MusicXML (music21), confidence, SSE progress, retry, cancel, logs. Deferred: Demucs, Whisper lyrics
+- [x] **Phase 3, AI Transcription Engine:** PostgreSQL job queue + workers, FFmpeg decode/normalise, HPSS separation, tempo/beats/metre and key (librosa), Basic Pitch → notes → melody/bass/harmony, chord detection (chroma + Viterbi), quantisation, MIDI (pretty_midi), MusicXML (music21), confidence, SSE progress, retry, cancel, logs. optional Whisper lyrics (local or hosted). Deferred: Demucs
 - [ ] **Phase 4, Music Studio:** OSMD sheet music, piano roll editor, Tone.js playback, tracks, note editing, shared-representation sync
 - [ ] **Phase 5, Chords & Transposition:** chord editor, lead sheets, sections, transposition engine with enharmonic spelling, undo/redo
 - [ ] **Phase 6, Export:** PDF score/lead sheet/chord chart, MIDI, MusicXML, MP3/WAV rendering, export management

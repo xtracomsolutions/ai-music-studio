@@ -73,7 +73,8 @@ OpenAPI schema at `/api/openapi.json`.
 ## Transcription (Phase 3)
 | Method | Path | Description |
 |---|---|---|
-| POST | `/api/transcriptions` | `{project_id, source_id?}` → 202, a queued job. `source_id` defaults to the newest uploaded or recorded source. 409 if the project already has a queued or running job; 422 `no_audio` / `source_not_transcribable` (YouTube links carry no audio) / `rights_not_confirmed` |
+| GET | `/api/transcriptions/config` | `{lyrics_provider: local\|openai\|none, lyrics_available, lyrics_unavailable_reason, whisper_model}`. Never contains keys |
+| POST | `/api/transcriptions` | `{project_id, source_id?, lyrics?, lyrics_permitted?}` → 202, a queued job. `source_id` defaults to the newest uploaded or recorded source. 409 if the project already has a queued or running job; 422 `no_audio` / `source_not_transcribable` (YouTube links carry no audio) / `rights_not_confirmed` / `lyrics_unavailable` (no provider configured) / `lyrics_permission_required` (`lyrics` without `lyrics_permitted`) |
 | GET | `/api/transcriptions/{id}` | The job: `status` (queued, running, succeeded, failed, cancelled), `progress` 0–100, `current_stage`, `stages[]` (key, label, status, timings), `attempt`/`max_attempts`, `error_message`, `confidence`, `result` (counts, confidence breakdown, artifact keys) and its processing `logs[]` |
 | GET | `/api/transcriptions/{id}/progress` | **Server-Sent Events** (`text/event-stream`): `progress` events carry the job, `log` events each new log line, and a final `done` event `{status}`. Keep-alive comments every 15 s; `EventSource` reconnects by itself |
 | POST | `/api/transcriptions/{id}/retry` | Re-queue a failed or cancelled job. Same job id and project (attempt + 1), nothing is duplicated. 409 for other states |
@@ -89,6 +90,7 @@ Running a new transcription replaces the project's AI-generated tracks, chords a
 |---|---|---|
 | GET | `/api/projects/{id}/analysis` | Latest analysis: tempo, key, time signature (each with a 0–1 confidence), loudness (LUFS), beat times, spectral features, overall confidence |
 | GET | `/api/projects/{id}/tracks` | Tracks with notes. Notes use the shared representation: MIDI pitch, `start_beat`, `duration_beats`, velocity, confidence, key-aware spelling |
+| GET | `/api/projects/{id}/lyrics` | Lyric lines: `text`, `start_beat`, `language`, `source` (`whisper` or `user`) |
 | GET | `/api/projects/{id}/chords` | Chord events: `symbol` (e.g. `Am7`, `C/E`), root, quality, bass, start and duration in beats, confidence |
 
 Endpoints for track/chord editing, transposition and exports arrive in Phases 4 to 6.

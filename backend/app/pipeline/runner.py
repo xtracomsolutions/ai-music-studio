@@ -26,6 +26,7 @@ from app.models import (
     AudioAnalysis,
     ChordProgression,
     Instrument,
+    Lyric,
     MusicalNote,
     MusicalTrack,
     ProcessingLog,
@@ -44,6 +45,9 @@ from app.pipeline import (
 )
 from app.pipeline import (
     decode as decode_stage,
+)
+from app.pipeline import (
+    lyrics as lyrics_stage,
 )
 from app.pipeline import (
     midi as midi_stage,
@@ -79,6 +83,7 @@ STAGES: list[tuple[str, str, int]] = [
     ("separate", "Separate sources and analyse harmonics", 12),
     ("tempo", "Detect tempo, beats and metre", 8),
     ("notes", "Transcribe notes (Basic Pitch)", 30),
+    ("lyrics", "Transcribe lyrics (Whisper)", 20),  # only when the job asks for lyrics
     ("key", "Estimate key", 2),
     ("voices", "Extract melody and bass", 3),
     ("chords", "Detect chords", 6),
@@ -99,8 +104,16 @@ class JobCancelled(Exception):
     pass
 
 
-def initial_stages() -> list[dict[str, Any]]:
-    return [{"key": k, "label": label, "status": "pending"} for k, label, _ in STAGES]
+OPTIONAL_STAGES = {"lyrics": "lyrics"}  # stage key -> job option that enables it
+
+
+def initial_stages(options: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    opts = options or {}
+    return [
+        {"key": k, "label": label, "status": "pending"}
+        for k, label, _ in STAGES
+        if k not in OPTIONAL_STAGES or opts.get(OPTIONAL_STAGES[k])
+    ]
 
 
 def _now() -> datetime:
@@ -115,15 +128,15 @@ class Reporter:
         self.session_factory = session_factory
         self.stages = initial_stages()
         self._weights = {k: w for k, _, w in STAGES}
-        self._total = sum(self._weights.values())
         self._started: dict[str, float] = {}
 
     def _progress(self) -> int:
+        total = sum(self._weights[s["key"]] for s in self.stages) or 1
         done = sum(self._weights[s["key"]] for s in self.stages if s["status"] == "done")
         running = sum(
             self._weights[s["key"]] * 0.1 for s in self.stages if s["status"] == "running"
         )
-        return min(99, int((done + running) * 100 / self._total))
+        return min(99, int((done + running) * 100 / total))
 
     def _write(self, **values: Any) -> None:
         with self.session_factory() as db:
@@ -245,6 +258,7 @@ def run_job(
     try:
         with session_factory() as db:
             ctx = _load_context(db, job_id)
+        reporter.stages = initial_stages(ctx.options)
         with tempfile.TemporaryDirectory(prefix=f"ams-job-{job_id}-") as work:
             _run_stages(ctx, reporter, work, on_stage)
         return JobStatus.SUCCEEDED
@@ -334,7 +348,7 @@ def _retry_or_fail(
             job.progress = 0
             job.current_stage = None
             job.worker_id = None
-            job.stages = initial_stages()
+            job.stages = initial_stages(job.options)
             db.commit()
             reporter.log(
                 "job",
@@ -433,6 +447,39 @@ def _run_stages(
     if not all_notes:
         r.log("notes", "No pitched notes were found in this audio", LogLevel.WARNING)
     r.finish("notes", f"{len(all_notes)} notes detected", {"notes": len(all_notes)})
+
+    # Optional: lyrics (Whisper). Never fails the job; music results are saved regardless.
+    lyric_rows: list[dict[str, Any]] | None = None
+    lyrics_summary: dict[str, Any] | None = None
+    if ctx.options.get("lyrics"):
+        begin("lyrics")
+        try:
+            lyr = lyrics_stage.transcribe_lyrics(decoded.path, work)
+            lyric_rows = [
+                {
+                    "text": seg.text,
+                    "start_beat": round(max(rhythm.grid.to_beat(seg.start), 0.0), 3),
+                    "language": lyr.language,
+                }
+                for seg in lyr.segments
+            ]
+            lyrics_summary = {
+                "provider": lyr.provider,
+                "model": lyr.model,
+                "language": lyr.language,
+                "lines": len(lyr.segments),
+            }
+            r.finish(
+                "lyrics",
+                f"{len(lyr.segments)} lyric line(s), language {lyr.language or 'unknown'} "
+                f"({lyr.model}, {'on this server' if lyr.provider == 'local' else 'OpenAI API'})",
+                lyrics_summary,
+            )
+        except Exception as exc:
+            message = str(exc) or type(exc).__name__
+            lyrics_summary = {"error": message}
+            r.log("lyrics", f"Lyrics skipped: {message}", LogLevel.WARNING)
+            r.finish("lyrics", "Lyric transcription did not complete; continuing without it")
 
     # 6. Key -----------------------------------------------------------------------------------
     begin("key")
@@ -570,6 +617,7 @@ def _run_stages(
         "tempo_bpm": rhythm.tempo_bpm,
         "time_signature": rhythm.time_signature,
         "models": {"notes": "basic-pitch icassp_2022 (onnx)", "separation": "hpss"},
+        "lyrics": lyrics_summary,
     }
     with r.session_factory() as db:
         old_artifacts = _replace_results(
@@ -589,6 +637,7 @@ def _run_stages(
             summary=summary,
             result=result,
             reporter=r,
+            lyric_rows=lyric_rows,
         )
         db.commit()
     ctx.uploaded_keys.clear()  # now owned by the saved results
@@ -622,6 +671,7 @@ def _replace_results(
     summary: notation_stage.NotationSummary,
     result: dict[str, Any],
     reporter: Reporter,
+    lyric_rows: list[dict[str, Any]] | None = None,
 ) -> list[str]:
     """Swap the project's AI-generated content for this run's. Returns storage keys to delete."""
     pid = ctx.project_id
@@ -656,6 +706,12 @@ def _replace_results(
         delete(SheetMusic).where(SheetMusic.project_id == pid, SheetMusic.job_id.is_not(None))
     )
     db.execute(delete(AudioAnalysis).where(AudioAnalysis.job_id == ctx.job_id))
+    if lyric_rows is not None:
+        # New AI lyrics replace earlier AI lyrics; lyrics typed by the user stay.
+        db.execute(delete(Lyric).where(Lyric.project_id == pid, Lyric.source == "whisper"))
+        for lyric in lyric_rows:
+            # Stored only because the user confirmed permission when starting the job.
+            db.add(Lyric(project_id=pid, source="whisper", is_permitted=True, **lyric))
 
     db.add(
         AudioAnalysis(

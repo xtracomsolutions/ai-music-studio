@@ -70,6 +70,18 @@ class Settings(BaseSettings):
     basic_pitch_onset_threshold: float = 0.5
     basic_pitch_frame_threshold: float = 0.3
 
+    # Lyric transcription (Whisper). "local" runs faster-whisper in the worker (no key, audio
+    # stays on your servers; the model downloads once from Hugging Face into
+    # `whisper_model_dir`). "openai" sends a compressed copy of the audio to OpenAI's hosted
+    # Whisper (needs `openai_api_key`). "none" turns lyric transcription off.
+    lyrics_provider: Literal["local", "openai", "none"] = "local"
+    whisper_model: str = "small"  # tiny, base, small, medium, large-v3 (bigger = better, slower)
+    whisper_compute_type: str = "int8"
+    whisper_model_dir: str | None = None
+    openai_api_key: str | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_whisper_model: str = "whisper-1"
+
     # Housekeeping: expired source audio and abandoned temp files
     cleanup_interval_minutes: int = 60
     deleted_project_grace_days: int = 30

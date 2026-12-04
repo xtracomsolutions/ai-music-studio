@@ -122,6 +122,9 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `YOUTUBE_API_KEY` | Optional YouTube Data API v3 key. Without it, oEmbed gives title, channel and thumbnail but no duration |
 | `WORKER_POLL_SECONDS`, `WORKER_HEARTBEAT_SECONDS`, `WORKER_STALE_AFTER_SECONDS`, `JOB_MAX_ATTEMPTS` | Transcription worker: idle polling, liveness heartbeat, when a silent job is re-queued, automatic retries |
 | `PROGRESS_POLL_SECONDS` | How often the live progress stream (SSE) checks a job |
+| `LYRICS_PROVIDER` | Lyric transcription: `local` (default; open-source Whisper on the worker, no key), `openai` (hosted Whisper API) or `none` |
+| `WHISPER_MODEL`, `WHISPER_COMPUTE_TYPE`, `WHISPER_MODEL_DIR` | Local Whisper: model size (`tiny`, `base`, `small` default, `medium`…), CPU precision (`int8`), where weights are cached (Compose uses a `whispermodels` volume) |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_WHISPER_MODEL` | Hosted Whisper. The key is only read by the worker and never sent to the browser |
 | `BASIC_PITCH_ONSET_THRESHOLD`, `BASIC_PITCH_FRAME_THRESHOLD` | Note detection sensitivity (higher = fewer, more certain notes) |
 
 No third-party API key is required for Phases 1–3; all audio analysis runs on your own servers. Keys for later phases are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-external-services-that-need-api-keys).
