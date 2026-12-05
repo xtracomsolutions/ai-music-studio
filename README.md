@@ -34,6 +34,15 @@ editable, playable music: sheet music, lead sheets, chord charts, a piano roll, 
 Architecture, schema and roadmap: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 API reference: [docs/API.md](docs/API.md), plus interactive docs at `/api/docs`.
 
+## Easiest start on Windows (personal use)
+
+1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) once and restart your PC.
+2. Double-click **Start AI Music Studio.bat** in this folder. The first start builds the app
+   (10-20 minutes); after that it opens in seconds at http://localhost:3000.
+3. Double-click **Stop AI Music Studio.bat** to turn it off. Your songs are kept.
+
+Tip: right-click the Start file > Send to > Desktop (create shortcut) for a desktop icon.
+
 ## Quick start (Docker)
 
 Requirements: Docker with Compose v2.
