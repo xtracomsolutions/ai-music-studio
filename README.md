@@ -49,13 +49,13 @@ Requirements: Docker with Compose v2.
 
 ```bash
 cp .env.example .env
-# Edit .env: set POSTGRES_PASSWORD, JWT_SECRET (e.g. `openssl rand -hex 32`) and S3_SECRET_ACCESS_KEY
+# Edit .env: set POSTGRES_PASSWORD, and JWT_SECRET (e.g. `openssl rand -hex 32`)
 docker compose up --build
 ```
 
 - App: http://localhost:3000 (create an account on the sign-up page)
 - API docs: http://localhost:8000/api/docs
-- MinIO console (stored audio): http://localhost:9001 (user `S3_ACCESS_KEY_ID`, password `S3_SECRET_ACCESS_KEY`)
+- Audio files are stored in the `media` Docker volume (set `STORAGE_BACKEND=s3` to use S3/R2 instead).
 - Transcriptions run in the `worker` container. Run more in parallel with `docker compose up --scale worker=3`.
 
 Migrations run automatically when the backend container starts.
@@ -122,7 +122,7 @@ All configuration is through environment variables; see [.env.example](.env.exam
 | `CORS_ORIGINS` | JSON list; only needed if the frontend calls the API cross-origin |
 | `RATE_LIMIT_AUTH_PER_MINUTE`, `RATE_LIMIT_DEFAULT_PER_MINUTE` | Per-IP limits |
 | `BACKEND_URL` | Where Next.js proxies `/api/*` (used at frontend build time) |
-| `STORAGE_BACKEND` | `s3` (MinIO, AWS S3, Cloudflare R2…) or `local` (a folder; development and tests) |
+| `STORAGE_BACKEND` | `local` (a folder; the default, the `media` volume in Docker) or `s3` (AWS S3, Cloudflare R2, any S3-compatible store) |
 | `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_CREATE_BUCKET` | Object storage. Credentials stay on the backend; the browser only gets short-lived signed URLs |
 | `LOCAL_STORAGE_PATH` | Folder for `STORAGE_BACKEND=local` |
 | `MAX_UPLOAD_BYTES`, `MAX_AUDIO_DURATION_SECONDS` | Upload limits (default 100 MB, 20 minutes) |

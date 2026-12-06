@@ -37,8 +37,6 @@ ENVIRONMENT=development
 JWT_SECRET=$(New-Secret)
 COOKIE_SECURE=false
 PUBLIC_APP_URL=$appUrl
-S3_ACCESS_KEY_ID=ams
-S3_SECRET_ACCESS_KEY=$(New-Secret)
 LYRICS_PROVIDER=local
 "@ | Set-Content -Encoding ascii '.env'
     Write-Host 'Created settings file (.env) with new passwords.'
