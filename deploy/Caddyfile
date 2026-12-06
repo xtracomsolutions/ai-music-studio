@@ -1,6 +1,0 @@
-# Public entry point: automatic HTTPS (Let's Encrypt) for APP_DOMAIN.
-# Everything goes to the Next.js server, which proxies /api/* to the backend.
-{$APP_DOMAIN} {
-	encode zstd gzip
-	reverse_proxy frontend:3000
-}
